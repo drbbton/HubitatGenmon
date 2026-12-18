@@ -1,7 +1,9 @@
 preferences {
     input name: "IP", type: "string", title: "Genmon Host IP", required: true
     input name: "genPort", type: "number", title: "Genmon Port", required: true, defaultValue: 8000,
-        description: "<em>Default is 8000. Check your genmon.conf if you changed it.</em>"
+        description: "<em>Default is 8000 for HTTP. With HTTPS enabled in Genmon the default is 443.</em>"
+    input name: "useHttps", type: "bool", title: "Use HTTPS?", defaultValue: false,
+        description: "<em>Turn on if Genmon has 'usehttps' enabled. Self-signed certificates are accepted.</em>"
     input name: "username", type: "string", title: "Username", required: false,
         description: "<em>Leave blank if Genmon auth is disabled (recommended for local use).</em>"
     input name: "password", type: "password", title: "Password", required: false
@@ -98,7 +100,29 @@ def poll() {
 
 // ─── HTTP helpers ────────────────────────────────────────────────────────────
 
-private String baseUrl() { "http://${IP}:${genPort}" }
+private String baseUrl() { "${useHttps ? 'https' : 'http'}://${IP}:${genPort}" }
+
+// Common request params; accepts Genmon's self-signed certificate when HTTPS is on.
+private Map buildParams(String path, Map query = null) {
+    def params = [uri: "${baseUrl()}${path}", headers: buildHeaders(), timeout: 15]
+    if (useHttps) params.ignoreSSLIssues = true
+    if (query) params.query = query
+    return params
+}
+
+// Genmon 2.x requires a CSRF token on state-changing commands (e.g. setremote).
+// Older versions have no such endpoint; return null and send the command without it.
+private String fetchCsrfToken() {
+    def token = null
+    try {
+        httpGet(buildParams("/cmd/csrf_token")) { resp ->
+            if (resp.data instanceof Map) token = resp.data.csrf_token?.toString()
+        }
+    } catch (e) {
+        if (debugEnable) log.debug "No CSRF token available: ${e.message}"
+    }
+    return token
+}
 
 private Map buildHeaders() {
     def headers = ["Accept": "application/json"]
@@ -112,7 +136,7 @@ private Map buildHeaders() {
 // ─── Status fetch & parse ────────────────────────────────────────────────────
 
 def fetchStatus() {
-    def params = [uri: "${baseUrl()}/cmd/status_json", headers: buildHeaders(), timeout: 15]
+    def params = buildParams("/cmd/status_json")
     try {
         httpGet(params) { resp ->
             if (debugEnable) log.debug "status_json raw: ${resp.data}"
@@ -128,7 +152,7 @@ def fetchStatus() {
 }
 
 def fetchMaintenance() {
-    def params = [uri: "${baseUrl()}/cmd/maint_json", headers: buildHeaders(), timeout: 15]
+    def params = buildParams("/cmd/maint_json")
     try {
         httpGet(params) { resp ->
             if (debugEnable) log.debug "maint_json raw: ${resp.data}"
@@ -140,7 +164,7 @@ def fetchMaintenance() {
 }
 
 def fetchOutage() {
-    def params = [uri: "${baseUrl()}/cmd/outage_json", headers: buildHeaders(), timeout: 15]
+    def params = buildParams("/cmd/outage_json")
     try {
         httpGet(params) { resp ->
             if (debugEnable) log.debug "outage_json raw: ${resp.data}"
@@ -315,12 +339,10 @@ def startExercise() {
 }
 
 private void sendRemoteCommand(String cmd) {
-    def params = [
-        uri: "${baseUrl()}/cmd/setremote",
-        headers: buildHeaders(),
-        query: [setremote: cmd],
-        timeout: 15
-    ]
+    def query = [setremote: cmd]
+    def token = fetchCsrfToken()
+    if (token) query.csrf_token = token
+    def params = buildParams("/cmd/setremote", query)
     try {
         httpGet(params) { resp ->
             def body = resp.data?.toString() ?: ""

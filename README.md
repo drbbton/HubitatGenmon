@@ -52,7 +52,8 @@ This driver uses the Genmon HTTP REST API. The default Genmon install listens on
 | Preference | Description |
 |---|---|
 | **Genmon Host IP** | IP address of the machine running Genmon |
-| **Genmon Port** | Port Genmon listens on (default: `8000`) |
+| **Genmon Port** | Port Genmon listens on (default: `8000`; `443` when Genmon HTTPS is enabled) |
+| **Use HTTPS?** | Turn on if Genmon has HTTPS enabled; self-signed certificates are accepted |
 | **Username / Password** | Only needed if Genmon auth is enabled; leave blank otherwise |
 | **Enable Remote Commands** | Allows `start`, `stop`, and `exercise` commands. Disabled by default. |
 | **Polling Interval** | How often to fetch status (1–30 minutes) |
@@ -131,6 +132,6 @@ The `statusSummary` attribute works well as a single-attribute dashboard tile si
 
 ## Notes
 
-- Communication is HTTP only; HTTPS is not supported
+- HTTPS is supported (v1.4.0+), but Genmon's session login is not: leave the Genmon username/password blank
 - Genmon does not push notifications — the driver is poll-only
 - Tested against Genmon running on a Raspberry Pi with a Generac Evolution controller; other supported controllers should work but field names may vary slightly
